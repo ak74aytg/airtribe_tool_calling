@@ -1,10 +1,11 @@
+"""Run a resume file assistant using Groq's OpenAI-compatible API."""
+
 import argparse
 import json
 import os
 from pathlib import Path
+
 from dotenv import load_dotenv
-
-
 from openai import OpenAI, OpenAIError, pydantic_function_tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -31,6 +32,8 @@ Report tool failures and distinguish them from files with zero matches.
 
 
 class ToolInput(BaseModel):
+    """Require declared tool arguments with their specified types."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
@@ -75,6 +78,7 @@ TOOL_DEFINITIONS = [
 
 
 def execute_tool(tool_name: str, raw_arguments: str, *, root: Path) -> dict | list:
+    """Validate a tool call and dispatch it on a path inside the selected root."""
     if tool_name not in AVAILABLE_TOOLS:
         return {"error": f"Unknown tool: {tool_name}"}
 
@@ -105,6 +109,7 @@ def execute_tool(tool_name: str, raw_arguments: str, *, root: Path) -> dict | li
 def ask_with_file_tools(
     question: str, *, client: OpenAI, root: Path = Path("."), model: str
 ) -> str:
+    """Send local tool results back to the model until it returns a final answer."""
     workspace = root.resolve(strict=True)
     if not workspace.is_dir():
         raise NotADirectoryError(workspace)
@@ -120,7 +125,7 @@ def ask_with_file_tools(
         )
         choice = response.choices[0]
         if choice.finish_reason == "length":
-            raise RuntimeError("OpenAI reached its output limit before finishing the request.")
+            raise RuntimeError("The model reached its output limit before finishing the request.")
 
         message = choice.message
         tool_calls = message.tool_calls or []
@@ -128,7 +133,7 @@ def ask_with_file_tools(
             answer = message.content or message.refusal
             if answer:
                 return answer
-            raise RuntimeError("OpenAI returned no answer.")
+            raise RuntimeError("The model returned no answer.")
 
         if round_number == MAX_TOOL_ROUNDS:
             break
@@ -153,18 +158,20 @@ def ask_with_file_tools(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ask OpenAI to work with local resume files.")
+    """Load Groq configuration and run one query from the command line."""
+    parser = argparse.ArgumentParser(description="Ask Groq to work with local resume files.")
     parser.add_argument("query", help='A quoted request, such as "Read all resumes in resumes/".')
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Directory to work in.")
     args = parser.parse_args()
     load_dotenv()
+    api_key = os.getenv("GROQ_API_KEY")
+    model = os.getenv("DEFAULT_MODEL")
+    if not api_key or not model:
+        parser.exit(1, "Error: Set GROQ_API_KEY and DEFAULT_MODEL in .env or your environment.\n")
 
     try:
-        with OpenAI(
-            base_url="https://api.groq.com/openai/v1", 
-            api_key=os.environ.get("GROQ_API_KEY")
-        ) as client:
-            answer = ask_with_file_tools(args.query, client=client, root=args.root, model=os.environ.get("DEFAULT_MODEL"))
+        with OpenAI(base_url="https://api.groq.com/openai/v1", api_key=api_key) as client:
+            answer = ask_with_file_tools(args.query, client=client, root=args.root, model=model)
     except (OpenAIError, OSError, RuntimeError, ValueError) as exc:
         parser.exit(1, f"Error: {exc}\n")
     print(answer)

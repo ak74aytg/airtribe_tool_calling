@@ -1,3 +1,5 @@
+"""Local file tools for reading, listing, writing, and searching resume text."""
+
 import re
 from contextlib import suppress
 from datetime import datetime, timezone
@@ -12,6 +14,7 @@ from zlib import error as DecompressionError
 
 
 def _read_docx(source: BinaryIO) -> str:
+    """Extract paragraphs and table text from the DOCX document body."""
     with ZipFile(source) as archive, archive.open("word/document.xml") as document:
         events = iterparse(document, events=("start", "end"))
         _, root = next(events)
@@ -36,6 +39,11 @@ def _read_docx(source: BinaryIO) -> str:
 
 
 def read_file(filepath: str) -> dict:
+    """Extract text from a PDF, UTF-8 TXT, or DOCX resume.
+
+    Return content, name, file_type, and size_bytes, plus pages for PDFs.
+    An unreadable or unsupported file produces an error message in the result.
+    """
     if not filepath:
         return {"error": "Empty file path"}
 
@@ -78,6 +86,11 @@ def read_file(filepath: str) -> dict:
 
 
 def list_files(directory: str, extension: str | None = None) -> list:
+    """List direct files by name with byte sizes and UTC modification timestamps.
+
+    An optional extension is case-insensitive and accepts a leading dot.
+    Raise OSError if the directory cannot be opened.
+    """
     suffix = "." + extension.lower().removeprefix(".") if extension else None
     files = []
     for entry in sorted(Path(directory).iterdir()):
@@ -100,6 +113,10 @@ def list_files(directory: str, extension: str | None = None) -> list:
 
 
 def write_file(filepath: str, content: str) -> dict:
+    """Create parent directories and atomically replace the file with UTF-8 text.
+
+    Return a success flag and include an error message if the write fails.
+    """
     if not filepath:
         return {"success": False, "error": "Empty file path"}
 
@@ -126,7 +143,11 @@ def write_file(filepath: str, content: str) -> dict:
 
 
 def search_in_file(filepath: str, keyword: str) -> dict:
-    """Find literal, case-insensitive matches and their spans in extracted text."""
+    """Find case-insensitive literal matches in extracted text.
+
+    Return the match count, original text, zero-based start and exclusive end
+    offsets, and up to 50 characters on either side of each match.
+    """
     if not isinstance(keyword, str) or not keyword:
         return {"error": "Keyword must be a non-empty string."}
 
